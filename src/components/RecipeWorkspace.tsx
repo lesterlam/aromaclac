@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   DndContext,
   KeyboardSensor,
@@ -12,13 +12,14 @@ import {
 } from '@dnd-kit/core'
 import {
   SortableContext,
-  arrayMove,
   sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import type { Recipe, BaseOil, Oil } from '../db/schema'
+import { useOilNameField } from '../hooks/useOilNameField'
+import { createEssentialOilLine } from '../lib/recipeRepository'
 import {
   calculateBaseVolumes,
   getSafetyStatus,
@@ -26,37 +27,34 @@ import {
   roundMlForDisplay,
   totalOilMlInRecipe,
 } from '../logic/aroma'
+import {
+  addBaseOilRow,
+  addCategory,
+  addEssentialOil,
+  findCategoryId,
+  minDrops,
+  moveEssentialOil,
+  removeBaseOilRow,
+  removeCategory,
+  removeEssentialOil,
+  renameCategory,
+  scaleDrops,
+  updateBaseOil,
+  updateEssentialOil,
+  type EssentialOilPatch,
+  type UpdateRecipe,
+} from '../logic/recipeOps'
 
 interface RecipeWorkspaceProps {
   recipe: Recipe
-  onRecipeChange: (r: Recipe) => void
+  updateRecipe: UpdateRecipe
   essentialOilLibrary: Oil[]
   baseOilLibrary: BaseOil[]
 }
 
-function newEoId(): string {
-  return crypto.randomUUID()
-}
-
-function newCatId(): string {
-  return crypto.randomUUID()
-}
-
-function findContainerId(recipe: Recipe, id: string): string | null {
-  // Check if the id itself is a category id
-  if (recipe.categories.some((c) => c.id === id)) {
-    return id
-  }
-  // Check if the id belongs to an essential oil
-  for (const c of recipe.categories) {
-    if (c.essentialOils.some((e) => e.id === id)) return c.id
-  }
-  return null
-}
-
 export function RecipeWorkspace({
   recipe,
-  onRecipeChange,
+  updateRecipe,
   essentialOilLibrary,
   baseOilLibrary,
 }: RecipeWorkspaceProps) {
@@ -85,7 +83,7 @@ export function RecipeWorkspace({
       return
     }
     const overId = String(over.id)
-    const containerId = findContainerId(recipe, overId)
+    const containerId = findCategoryId(recipe, overId)
     setHoveredCategoryId(containerId)
   }
 
@@ -93,201 +91,11 @@ export function RecipeWorkspace({
     setHoveredCategoryId(null)
     const { active, over } = event
     if (!over) return
-    const activeId = String(active.id)
-    const overId = String(over.id)
-    if (activeId === overId) return
-
-    const activeContainer = findContainerId(recipe, activeId)
-    const overContainer = findContainerId(recipe, overId)
-    if (!activeContainer || !overContainer) return
-
-    const cats = recipe.categories.map((c) => ({
-      ...c,
-      essentialOils: [...c.essentialOils],
-    }))
-    const src = cats.find((c) => c.id === activeContainer)
-    const tgt = cats.find((c) => c.id === overContainer)
-    if (!src || !tgt) return
-
-    if (activeContainer === overContainer) {
-      const oldIndex = src.essentialOils.findIndex((e) => e.id === activeId)
-      const newIndex = src.essentialOils.findIndex((e) => e.id === overId)
-      if (oldIndex < 0 || newIndex < 0) return
-      src.essentialOils = arrayMove(src.essentialOils, oldIndex, newIndex)
-    } else {
-      const activeIndex = src.essentialOils.findIndex((e) => e.id === activeId)
-      if (activeIndex < 0) return
-      const [moved] = src.essentialOils.splice(activeIndex, 1)
-      const overIndex = tgt.essentialOils.findIndex((e) => e.id === overId)
-      const insertAt = overIndex >= 0 ? overIndex : tgt.essentialOils.length
-      tgt.essentialOils.splice(insertAt, 0, moved)
-    }
-
-    onRecipeChange({ ...recipe, categories: cats })
+    updateRecipe((r) => moveEssentialOil(r, String(active.id), String(over.id)))
   }
 
-  const updateBase = (
-    index: number,
-    patch: Partial<{
-      name: string
-      ratio: number
-    }>,
-  ) => {
-    const next = recipe.baseOils.map((b, i) =>
-      i !== index ? b : { ...b, ...patch },
-    )
-    onRecipeChange({ ...recipe, baseOils: next })
-  }
-
-  const addBaseRow = () => {
-    // Don't add if there's already an empty base oil row
-    const hasEmptyRow = recipe.baseOils.some((b) => b.name === '')
-    if (hasEmptyRow) return
-
-    onRecipeChange({
-      ...recipe,
-      baseOils: [
-        ...recipe.baseOils,
-        {
-          name: '',
-          ratio: 1,
-        },
-      ],
-    })
-  }
-
-  const removeBaseRow = (index: number) => {
-    const next = recipe.baseOils.filter((_, i) => i !== index)
-    if (next.length === 0) {
-      next.push({ name: '', ratio: 1 })
-    }
-    onRecipeChange({ ...recipe, baseOils: next })
-  }
-
-  const addCategory = () => {
-    onRecipeChange({
-      ...recipe,
-      categories: [
-        ...recipe.categories,
-        {
-          id: newCatId(),
-          name: 'New category',
-          essentialOils: [],
-        },
-      ],
-    })
-  }
-
-  const updateCategoryName = (categoryId: string, name: string) => {
-    onRecipeChange({
-      ...recipe,
-      categories: recipe.categories.map((c) =>
-        c.id === categoryId ? { ...c, name } : c,
-      ),
-    })
-  }
-
-  const removeCategory = (categoryId: string) => {
-    const remaining = recipe.categories.filter((c) => c.id !== categoryId)
-    if (remaining.length === 0) return
-    onRecipeChange({ ...recipe, categories: remaining })
-  }
-
-  const addEoToCategory = (categoryId: string) => {
-    onRecipeChange({
-      ...recipe,
-      categories: recipe.categories.map((c) =>
-        c.id === categoryId
-          ? {
-              ...c,
-              essentialOils: [
-                ...c.essentialOils,
-                {
-                  id: newEoId(),
-                  name: '',
-                  drops: 1,
-                  maxPercentLimit: null,
-                },
-              ],
-            }
-          : c,
-      ),
-    })
-  }
-
-  const updateEo = (
-    categoryId: string,
-    lineId: string,
-    patch: Partial<{ name: string; drops: number; maxPercentLimit: number | null }>,
-  ) => {
-    onRecipeChange({
-      ...recipe,
-      categories: recipe.categories.map((c) =>
-        c.id !== categoryId
-          ? c
-          : {
-              ...c,
-              essentialOils: c.essentialOils.map((e) =>
-                e.id === lineId ? { ...e, ...patch } : e,
-              ),
-            },
-      ),
-    })
-  }
-
-  const removeEo = (categoryId: string, lineId: string) => {
-    onRecipeChange({
-      ...recipe,
-      categories: recipe.categories.map((c) =>
-        c.id !== categoryId
-          ? c
-          : {
-              ...c,
-              essentialOils: c.essentialOils.filter((e) => e.id !== lineId),
-            },
-      ),
-    })
-  }
-
-  // Find the minimum drops across all essential oils
-  const allDrops = recipe.categories.flatMap((c) =>
-    c.essentialOils.map((e) => e.drops),
-  )
-  const minDrops = allDrops.length > 0 ? Math.min(...allDrops) : 0
-
-  const increaseEssentialOils = () => {
-    if (minDrops <= 0) return
-    const newMin = minDrops + 1
-    const factor = newMin / minDrops
-
-    onRecipeChange({
-      ...recipe,
-      categories: recipe.categories.map((c) => ({
-        ...c,
-        essentialOils: c.essentialOils.map((e) => ({
-          ...e,
-          drops: Math.round(e.drops * factor),
-        })),
-      })),
-    })
-  }
-
-  const decreaseEssentialOils = () => {
-    if (minDrops <= 1) return // Can't go below 1
-    const newMin = minDrops - 1
-    const factor = newMin / minDrops
-
-    onRecipeChange({
-      ...recipe,
-      categories: recipe.categories.map((c) => ({
-        ...c,
-        essentialOils: c.essentialOils.map((e) => ({
-          ...e,
-          drops: Math.max(1, Math.round(e.drops * factor)),
-        })),
-      })),
-    })
-  }
+  const hasOils = recipe.categories.some((c) => c.essentialOils.length > 0)
+  const canDecrease = minDrops(recipe) > 1
 
   return (
     <section className="flex min-h-0 flex-1 flex-col rounded-lg border border-zinc-200 bg-white p-3 shadow-sm dark:border-zinc-700 dark:bg-zinc-900">
@@ -299,7 +107,7 @@ export function RecipeWorkspace({
         <input
           value={recipe.title}
           onChange={(e) =>
-            onRecipeChange({ ...recipe, title: e.target.value })
+            updateRecipe((r) => ({ ...r, title: e.target.value }))
           }
           autoComplete="off"
           placeholder="Recipe title"
@@ -308,7 +116,7 @@ export function RecipeWorkspace({
         <textarea
           value={recipe.description}
           onChange={(e) =>
-            onRecipeChange({ ...recipe, description: e.target.value })
+            updateRecipe((r) => ({ ...r, description: e.target.value }))
           }
           autoComplete="off"
           placeholder="Description (optional)"
@@ -329,10 +137,10 @@ export function RecipeWorkspace({
             step={0.01}
             value={recipe.targetVolumeML}
             onChange={(e) =>
-              onRecipeChange({
-                ...recipe,
+              updateRecipe((r) => ({
+                ...r,
                 targetVolumeML: parseFloat(e.target.value) || 0,
-              })
+              }))
             }
             autoComplete="off"
             className="w-24 rounded border border-zinc-300 px-2 py-1 text-sm tabular-nums dark:border-zinc-600 dark:bg-zinc-800"
@@ -344,19 +152,19 @@ export function RecipeWorkspace({
           const calc = baseCalculated[i]
           return (
             <BaseOilRow
-              key={`base-${i}`}
+              key={`${recipe.id}-base-${i}`}
               name={row.name}
               ratio={row.ratio}
               calculatedML={calc?.calculatedML ?? 0}
               library={baseOilLibrary}
-              onUpdate={(patch) => updateBase(i, patch)}
-              onRemove={() => removeBaseRow(i)}
+              onUpdate={(patch) => updateRecipe((r) => updateBaseOil(r, i, patch))}
+              onRemove={() => updateRecipe((r) => removeBaseOilRow(r, i))}
             />
           )
         })}
         <button
           type="button"
-          onClick={addBaseRow}
+          onClick={() => updateRecipe(addBaseOilRow)}
           className="text-xs font-medium text-violet-600 hover:underline dark:text-violet-400"
         >
           + Base oil
@@ -378,16 +186,16 @@ export function RecipeWorkspace({
           <span className="flex gap-1">
             <button
               type="button"
-              onClick={decreaseEssentialOils}
-              disabled={minDrops <= 1}
+              onClick={() => updateRecipe((r) => scaleDrops(r, -1))}
+              disabled={!canDecrease}
               className="rounded border border-zinc-300 px-1.5 py-0.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40 hover:bg-zinc-100 dark:border-zinc-600 dark:hover:bg-zinc-800"
             >
               −
             </button>
             <button
               type="button"
-              onClick={increaseEssentialOils}
-              disabled={allDrops.length === 0}
+              onClick={() => updateRecipe((r) => scaleDrops(r, 1))}
+              disabled={!hasOils}
               className="rounded border border-zinc-300 px-1.5 py-0.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40 hover:bg-zinc-100 dark:border-zinc-600 dark:hover:bg-zinc-800"
             >
               +
@@ -421,11 +229,7 @@ export function RecipeWorkspace({
                 canRemove={recipe.categories.length > 1}
                 isOver={hoveredCategoryId === cat.id}
                 essentialOilLibrary={essentialOilLibrary}
-                onUpdateName={updateCategoryName}
-                onRemove={removeCategory}
-                onAddEo={addEoToCategory}
-                onUpdateEo={updateEo}
-                onRemoveEo={removeEo}
+                updateRecipe={updateRecipe}
               />
             )
           })}
@@ -434,7 +238,10 @@ export function RecipeWorkspace({
 
       <button
         type="button"
-        onClick={addCategory}
+        onClick={() => {
+          const id = crypto.randomUUID()
+          updateRecipe((r) => addCategory(r, id))
+        }}
         className="mt-4 text-xs font-medium text-violet-600 hover:underline dark:text-violet-400"
       >
         + Category
@@ -451,11 +258,7 @@ function SortableCategory({
   canRemove,
   isOver,
   essentialOilLibrary,
-  onUpdateName,
-  onRemove,
-  onAddEo,
-  onUpdateEo,
-  onRemoveEo,
+  updateRecipe,
 }: {
   category: {
     id: string
@@ -473,11 +276,7 @@ function SortableCategory({
   canRemove: boolean
   isOver: boolean
   essentialOilLibrary: Oil[]
-  onUpdateName: (id: string, name: string) => void
-  onRemove: (id: string) => void
-  onAddEo: (id: string) => void
-  onUpdateEo: (catId: string, eoId: string, patch: Partial<{ name: string; drops: number; maxPercentLimit: number | null }>) => void
-  onRemoveEo: (catId: string, eoId: string) => void
+  updateRecipe: UpdateRecipe
 }) {
   // Use droppable so empty categories can receive drops
   const { setNodeRef } = useDroppable({
@@ -492,7 +291,7 @@ function SortableCategory({
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <input
           value={category.name}
-          onChange={(e) => onUpdateName(category.id, e.target.value)}
+          onChange={(e) => updateRecipe((r) => renameCategory(r, category.id, e.target.value))}
           autoComplete="off"
           className="rounded border border-zinc-300 bg-white px-2 py-1 text-sm font-medium dark:border-zinc-600 dark:bg-zinc-900"
           aria-label="Category name"
@@ -503,7 +302,7 @@ function SortableCategory({
         {category.essentialOils.length === 0 && canRemove && (
           <button
             type="button"
-            onClick={() => onRemove(category.id)}
+            onClick={() => updateRecipe((r) => removeCategory(r, category.id))}
             className="ml-auto text-xs text-zinc-400 hover:text-red-600 dark:hover:text-red-400"
             aria-label="Remove category"
           >
@@ -520,8 +319,8 @@ function SortableCategory({
               eo={eo}
               totalBaseMl={totalBaseMl}
               library={essentialOilLibrary}
-              onUpdate={(patch) => onUpdateEo(category.id, eo.id, patch)}
-              onRemove={() => onRemoveEo(category.id, eo.id)}
+              onUpdate={(patch) => updateRecipe((r) => updateEssentialOil(r, eo.id, patch))}
+              onRemove={() => updateRecipe((r) => removeEssentialOil(r, eo.id))}
             />
           ))}
         </ul>
@@ -529,7 +328,10 @@ function SortableCategory({
 
       <button
         type="button"
-        onClick={() => onAddEo(category.id)}
+        onClick={() => {
+          const line = createEssentialOilLine('')
+          updateRecipe((r) => addEssentialOil(r, category.id, line))
+        }}
         className="mt-2 text-xs text-violet-600 hover:underline dark:text-violet-400"
       >
         + Oil
@@ -553,11 +355,7 @@ function SortableEoRow({
   }
   totalBaseMl: number
   library: Oil[]
-  onUpdate: (patch: Partial<{
-    name: string
-    drops: number
-    maxPercentLimit: number | null
-  }>) => void
+  onUpdate: (patch: EssentialOilPatch) => void
   onRemove: () => void
 }) {
   const {
@@ -569,70 +367,11 @@ function SortableEoRow({
     isDragging,
   } = useSortable({ id: eo.id })
 
-  // Local state for name input - only synced to recipe on blur
-  const [localName, setLocalName] = useState(eo.name)
-  const nameRef = useRef(eo.name) // Keep ref in sync with localName
-  const [showSuggestions, setShowSuggestions] = useState(false)
-  const [selectedIndex, setSelectedIndex] = useState(-1)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const blurTimeoutRef = useRef<number | null>(null)
-
-  // Sync local name and ref when prop changes (e.g., switching recipes)
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- removed with the name-draft rewrite (plan item 1.2)
-    setLocalName(eo.name)
-    nameRef.current = eo.name
-  }, [eo.name])
-
-  // Filter suggestions based on input (case-insensitive)
-  const suggestions = library.filter(
-    (oil) =>
-      localName.length > 0 &&
-      oil.name.toLowerCase().includes(localName.toLowerCase()) &&
-      oil.name.toLowerCase() !== localName.toLowerCase(),
+  const { inputRef, inputProps, ...suggestionList } = useOilNameField(
+    eo.name,
+    library,
+    (next) => onUpdate({ name: next }),
   )
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (!showSuggestions || suggestions.length === 0) return
-
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      setSelectedIndex((prev) =>
-        prev < suggestions.length - 1 ? prev + 1 : prev,
-      )
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setSelectedIndex((prev) => (prev > 0 ? prev - 1 : prev))
-    } else if (e.key === 'Enter' && selectedIndex >= 0) {
-      e.preventDefault()
-      selectSuggestion(suggestions[selectedIndex].name)
-    } else if (e.key === 'Escape') {
-      setShowSuggestions(false)
-      setSelectedIndex(-1)
-    }
-  }
-
-  const selectSuggestion = (selectedName: string) => {
-    // Clear any pending blur timeout
-    if (blurTimeoutRef.current) {
-      clearTimeout(blurTimeoutRef.current)
-    }
-    setLocalName(selectedName)
-    nameRef.current = selectedName
-    onUpdate({ name: selectedName })
-    setShowSuggestions(false)
-    setSelectedIndex(-1)
-    inputRef.current?.blur()
-  }
-
-  // Cleanup timeout on unmount
-  useEffect(() => {
-    return () => {
-      if (blurTimeoutRef.current) {
-        clearTimeout(blurTimeoutRef.current)
-      }
-    }
-  }, [])
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -670,25 +409,8 @@ function SortableEoRow({
         Name
         <input
           ref={inputRef}
-          value={localName}
-          onChange={(e) => {
-            setLocalName(e.target.value)
-            nameRef.current = e.target.value
-            setShowSuggestions(true)
-            setSelectedIndex(-1)
-          }}
-          onFocus={() => setShowSuggestions(true)}
-          onBlur={() => {
-            // Delay hiding to allow click on suggestion
-            blurTimeoutRef.current = window.setTimeout(() => {
-              setShowSuggestions(false)
-              setSelectedIndex(-1)
-              onUpdate({ name: nameRef.current })
-            }, 150)
-          }}
-          onKeyDown={handleKeyDown}
+          {...inputProps}
           placeholder="Oil"
-          autoComplete="off"
           className="mt-0.5 w-full rounded border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-600 dark:bg-zinc-800"
         />
       </label>
@@ -740,25 +462,7 @@ function SortableEoRow({
       </button>
 
       {/* Autocomplete suggestions */}
-      {showSuggestions && suggestions.length > 0 && (
-        <ul className="absolute left-6 top-full z-10 mt-1 max-h-40 w-48 overflow-y-auto rounded border border-zinc-300 bg-white shadow-lg dark:border-zinc-600 dark:bg-zinc-800">
-          {suggestions.map((oil, index) => (
-            <li key={oil.name}>
-              <button
-                type="button"
-                onClick={() => selectSuggestion(oil.name)}
-                className={`w-full px-3 py-1.5 text-left text-sm hover:bg-violet-50 dark:hover:bg-zinc-700 ${
-                  index === selectedIndex
-                    ? 'bg-violet-100 dark:bg-violet-900'
-                    : ''
-                }`}
-              >
-                {oil.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <SuggestionList {...suggestionList} className="left-6 w-48" />
     </li>
   )
 }
@@ -778,70 +482,11 @@ function BaseOilRow({
   onUpdate: (patch: { name?: string; ratio?: number }) => void
   onRemove: () => void
 }) {
-  // Local state for name input - only synced to recipe on blur
-  const [localName, setLocalName] = useState(name)
-  const nameRef = useRef(name) // Keep ref in sync with localName
-  const [showSuggestions, setShowSuggestions] = useState(false)
-  const [selectedIndex, setSelectedIndex] = useState(-1)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const blurTimeoutRef = useRef<number | null>(null)
-
-  // Sync local name and ref when prop changes (e.g., switching recipes)
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- removed with the name-draft rewrite (plan item 1.2)
-    setLocalName(name)
-    nameRef.current = name
-  }, [name])
-
-  // Filter suggestions based on input (case-insensitive)
-  const suggestions = library.filter(
-    (oil) =>
-      localName.length > 0 &&
-      oil.name.toLowerCase().includes(localName.toLowerCase()) &&
-      oil.name.toLowerCase() !== localName.toLowerCase(),
+  const { inputRef, inputProps, ...suggestionList } = useOilNameField(
+    name,
+    library,
+    (next) => onUpdate({ name: next }),
   )
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (!showSuggestions || suggestions.length === 0) return
-
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      setSelectedIndex((prev) =>
-        prev < suggestions.length - 1 ? prev + 1 : prev,
-      )
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setSelectedIndex((prev) => (prev > 0 ? prev - 1 : prev))
-    } else if (e.key === 'Enter' && selectedIndex >= 0) {
-      e.preventDefault()
-      selectSuggestion(suggestions[selectedIndex].name)
-    } else if (e.key === 'Escape') {
-      setShowSuggestions(false)
-      setSelectedIndex(-1)
-    }
-  }
-
-  const selectSuggestion = (selectedName: string) => {
-    // Clear any pending blur timeout
-    if (blurTimeoutRef.current) {
-      clearTimeout(blurTimeoutRef.current)
-    }
-    setLocalName(selectedName)
-    nameRef.current = selectedName
-    onUpdate({ name: selectedName })
-    setShowSuggestions(false)
-    setSelectedIndex(-1)
-    inputRef.current?.blur()
-  }
-
-  // Cleanup timeout on unmount
-  useEffect(() => {
-    return () => {
-      if (blurTimeoutRef.current) {
-        clearTimeout(blurTimeoutRef.current)
-      }
-    }
-  }, [])
 
   return (
     <div className="relative border-b border-zinc-100 pb-2 dark:border-zinc-800">
@@ -850,24 +495,7 @@ function BaseOilRow({
           Name
           <input
             ref={inputRef}
-            value={localName}
-            onChange={(e) => {
-              setLocalName(e.target.value)
-              nameRef.current = e.target.value
-              setShowSuggestions(true)
-              setSelectedIndex(-1)
-            }}
-            onFocus={() => setShowSuggestions(true)}
-            onBlur={() => {
-              // Delay hiding to allow click on suggestion
-              blurTimeoutRef.current = window.setTimeout(() => {
-                setShowSuggestions(false)
-                setSelectedIndex(-1)
-                onUpdate({ name: nameRef.current })
-              }, 150)
-            }}
-            onKeyDown={handleKeyDown}
-            autoComplete="off"
+            {...inputProps}
             className="mt-0.5 w-full rounded border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-600 dark:bg-zinc-800"
           />
         </label>
@@ -898,25 +526,43 @@ function BaseOilRow({
       </div>
 
       {/* Autocomplete suggestions */}
-      {showSuggestions && suggestions.length > 0 && (
-        <ul className="absolute left-0 top-full z-10 mt-1 max-h-40 w-full overflow-y-auto rounded border border-zinc-300 bg-white shadow-lg dark:border-zinc-600 dark:bg-zinc-800">
-          {suggestions.map((oil, index) => (
-            <li key={oil.name}>
-              <button
-                type="button"
-                onClick={() => selectSuggestion(oil.name)}
-                className={`w-full px-3 py-1.5 text-left text-sm hover:bg-violet-50 dark:hover:bg-zinc-700 ${
-                  index === selectedIndex
-                    ? 'bg-violet-100 dark:bg-violet-900'
-                    : ''
-                }`}
-              >
-                {oil.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <SuggestionList {...suggestionList} className="left-0 w-full" />
     </div>
+  )
+}
+
+function SuggestionList({
+  suggestions,
+  selectedIndex,
+  select,
+  className,
+}: {
+  suggestions: { name: string }[]
+  selectedIndex: number
+  select: (name: string) => void
+  className: string
+}) {
+  if (suggestions.length === 0) return null
+  return (
+    <ul
+      // Keep focus in the input, so a click selects instead of committing the typed text
+      onMouseDown={(e) => e.preventDefault()}
+      className={`absolute top-full z-10 mt-1 max-h-40 overflow-y-auto rounded border border-zinc-300 bg-white shadow-lg dark:border-zinc-600 dark:bg-zinc-800 ${className}`}
+    >
+      {suggestions.map((oil, index) => (
+        <li key={oil.name}>
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={() => select(oil.name)}
+            className={`w-full px-3 py-1.5 text-left text-sm hover:bg-violet-50 dark:hover:bg-zinc-700 ${
+              index === selectedIndex ? 'bg-violet-100 dark:bg-violet-900' : ''
+            }`}
+          >
+            {oil.name}
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }
