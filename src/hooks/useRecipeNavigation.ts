@@ -1,54 +1,24 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import type { Recipe } from '../db/schema'
-
-const LAST_RECIPE_ID_KEY = 'aromacalc-last-recipe-id'
+import { getLastRecipeId, setLastRecipeId } from '../lib/lastRecipe'
 
 /**
- * Manages recipe hydration from IndexedDB and last opened recipe tracking.
- * 
- * @param recipesFromDb - List of recipes loaded from the database
- * @param initialRecipe - The initial/new recipe state  
- * @param onRecipeChange - Callback to update the current recipe
- * @returns recipeInDb boolean indicating if current recipe exists in DB
+ * Remembers the open recipe once it is saved, so it can be reopened next time.
+ *
+ * @returns whether the open recipe exists in the database
  */
-export function useRecipeNavigation(
-  recipesFromDb: Recipe[],
-  initialRecipe: Recipe,
-  onRecipeChange: (recipe: Recipe) => void,
-): boolean {
-  const hydratedFromDb = useRef(false)
-  const currentRecipeRef = useRef(initialRecipe)
+export function useRememberRecipe(recipes: Recipe[], recipeId: string): boolean {
+  const recipeInDb = recipes.some((r) => r.id === recipeId)
 
-  // Load the last opened recipe when IndexedDB data is available
   useEffect(() => {
-    if (!recipesFromDb || hydratedFromDb.current) return
-    hydratedFromDb.current = true
+    if (recipeInDb) setLastRecipeId(recipeId)
+  }, [recipeInDb, recipeId])
 
-    const lastId = localStorage.getItem(LAST_RECIPE_ID_KEY)
-    if (lastId) {
-      const lastRecipe = recipesFromDb.find((r) => r.id === lastId)
-      if (lastRecipe) {
-        currentRecipeRef.current = lastRecipe
-        onRecipeChange(lastRecipe)
-        return
-      }
-    }
+  return recipeInDb
+}
 
-    // Fall back to first recipe
-    if (recipesFromDb.length > 0) {
-      currentRecipeRef.current = recipesFromDb[0]
-      onRecipeChange(recipesFromDb[0])
-    }
-  }, [recipesFromDb, onRecipeChange])
-
-  // Save last opened recipe ID when recipe changes
-  useEffect(() => {
-    currentRecipeRef.current = initialRecipe
-    const existsInDb = recipesFromDb.some((r) => r.id === initialRecipe.id)
-    if (existsInDb) {
-      localStorage.setItem(LAST_RECIPE_ID_KEY, initialRecipe.id)
-    }
-  }, [initialRecipe.id, recipesFromDb])
-
-  return recipesFromDb.some((r) => r.id === initialRecipe.id)
+/** The last opened recipe, else the first one, else undefined. */
+export function findRecipeToOpen(recipes: Recipe[]): Recipe | undefined {
+  const lastId = getLastRecipeId()
+  return recipes.find((r) => r.id === lastId) ?? recipes[0]
 }

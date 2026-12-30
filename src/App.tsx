@@ -8,7 +8,7 @@ import { SettingsPanel } from './components/SettingsPanel'
 import type { BaseOil, Oil, Recipe } from './db/schema'
 import { db } from './db/schema'
 import { useAutoSave } from './hooks/useAutoSave'
-import { useRecipeNavigation } from './hooks/useRecipeNavigation'
+import { findRecipeToOpen, useRememberRecipe } from './hooks/useRecipeNavigation'
 import {
   addBaseOilToRecipe,
   addOilToRecipe,
@@ -18,31 +18,43 @@ import {
   deleteOil,
   flushAndCreateNew,
   flushAndSwitchRecipe,
-  persistRecipe,
+  persistUnlessUntouched,
 } from './lib/recipeRepository'
 
 const EMPTY_OILS: Oil[] = []
 const EMPTY_BASE_OILS: BaseOil[] = []
-const EMPTY_RECIPES: Recipe[] = []
+
+async function autoSave(recipe: Recipe): Promise<void> {
+  await persistUnlessUntouched(recipe)
+}
 
 export default function App() {
+  const recipes = useLiveQuery(() => db.recipes.orderBy('title').toArray(), [])
+
+  // Wait for saved recipes, so the last one can be opened from the start
+  if (!recipes) {
+    return <div className="min-h-svh bg-zinc-100 dark:bg-zinc-950" aria-busy="true" />
+  }
+  return <Workbench recipes={recipes} />
+}
+
+function Workbench({ recipes }: { recipes: Recipe[] }) {
   const oilsLive = useLiveQuery(() => db.oils.orderBy('name').toArray(), [])
   const baseOilsLive = useLiveQuery(() => db.baseOils.orderBy('name').toArray(), [])
-  const recipesLive = useLiveQuery(() => db.recipes.orderBy('title').toArray(), [])
   const oils = oilsLive ?? EMPTY_OILS
   const baseOils = baseOilsLive ?? EMPTY_BASE_OILS
-  const recipesFromDb = recipesLive ?? EMPTY_RECIPES
 
-  const [recipe, setRecipe] = useState<Recipe>(createNewRecipe())
+  const [recipe, setRecipe] = useState<Recipe>(
+    () => findRecipeToOpen(recipes) ?? createNewRecipe(),
+  )
   const [libraryFilter, setLibraryFilter] = useState('')
   const [toast, setToast] = useState<string | null>(null)
   const [showSettings, setShowSettings] = useState(false)
 
-  // Recipe navigation: hydration and last-opened tracking
-  const recipeInDb = useRecipeNavigation(recipesFromDb, recipe, setRecipe)
+  const recipeInDb = useRememberRecipe(recipes, recipe.id)
 
   // Auto-save recipe with debounce
-  useAutoSave(recipe, persistRecipe)
+  useAutoSave(recipe, autoSave)
 
   const flushAndSelectRecipe = useCallback(
     async (id: string) => {
@@ -101,7 +113,7 @@ export default function App() {
                 {!recipeInDb && (
                   <option value="">— current (unsaved) —</option>
                 )}
-                {recipesFromDb.map((r) => (
+                {recipes.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.title || 'Untitled'}
                   </option>
@@ -184,7 +196,7 @@ export default function App() {
         <ErrorBoundary>
           <RecipeWorkspace
             recipe={recipe}
-            onRecipeChange={setRecipe}
+            updateRecipe={setRecipe}
             essentialOilLibrary={oils}
             baseOilLibrary={baseOils}
           />

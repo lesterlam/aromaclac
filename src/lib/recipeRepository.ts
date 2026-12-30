@@ -1,5 +1,6 @@
 import { db } from '../db/schema'
 import type { BaseOil, Oil, Recipe } from '../db/schema'
+import { setLastRecipeId } from './lastRecipe'
 
 /**
  * Recipe Repository - Data Access Layer
@@ -89,6 +90,16 @@ export async function persistRecipe(recipe: Recipe): Promise<void> {
 }
 
 /**
+ * Save a recipe, unless it is a new one the user has not touched.
+ * Returns whether it was saved.
+ */
+export async function persistUnlessUntouched(recipe: Recipe): Promise<boolean> {
+  if (isUntouched(recipe) && !(await getRecipe(recipe.id))) return false
+  await persistRecipe(recipe)
+  return true
+}
+
+/**
  * Delete an essential oil from the library.
  */
 export async function deleteOil(name: string): Promise<void> {
@@ -128,23 +139,24 @@ export async function flushAndSwitchRecipe(
   currentRecipe: Recipe,
   targetId: string,
 ): Promise<Recipe | undefined> {
-  await persistRecipe(currentRecipe)
+  await persistUnlessUntouched(currentRecipe)
   const found = await getRecipe(targetId)
   if (found) {
-    localStorage.setItem('aromacalc-last-recipe-id', targetId)
+    setLastRecipeId(targetId)
   }
   return found
 }
 
 /**
  * Persist current recipe and create a new blank recipe.
- * Clears the last opened recipe preference.
+ * The current recipe stays the last opened one until the new recipe is saved.
  */
 export async function flushAndCreateNew(
   currentRecipe: Recipe,
 ): Promise<Recipe> {
-  await persistRecipe(currentRecipe)
-  localStorage.removeItem('aromacalc-last-recipe-id')
+  if (await persistUnlessUntouched(currentRecipe)) {
+    setLastRecipeId(currentRecipe.id)
+  }
   return createNewRecipe()
 }
 
@@ -185,6 +197,25 @@ export function createNewRecipe(): Recipe {
       },
     ],
   }
+}
+
+/**
+ * Whether a recipe still has only the default values of a new recipe.
+ */
+export function isUntouched(recipe: Recipe): boolean {
+  const blank = createNewRecipe()
+  const [category] = recipe.categories
+  return (
+    recipe.title === blank.title &&
+    recipe.description === blank.description &&
+    recipe.targetVolumeML === blank.targetVolumeML &&
+    recipe.baseOils.length === 1 &&
+    recipe.baseOils[0].name === blank.baseOils[0].name &&
+    recipe.baseOils[0].ratio === blank.baseOils[0].ratio &&
+    recipe.categories.length === 1 &&
+    category.name === blank.categories[0].name &&
+    category.essentialOils.length === 0
+  )
 }
 
 /**

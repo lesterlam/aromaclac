@@ -3,19 +3,20 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Recipe } from '../db/schema'
 import { createNewRecipe } from '../lib/recipeRepository'
+import type { UpdateRecipe } from '../logic/recipeOps'
 import { RecipeWorkspace } from './RecipeWorkspace'
 
 function renderWorkspace(recipe: Recipe) {
-  const onRecipeChange = vi.fn()
+  const updateRecipe = vi.fn<UpdateRecipe>()
   render(
     <RecipeWorkspace
       recipe={recipe}
-      onRecipeChange={onRecipeChange}
+      updateRecipe={updateRecipe}
       essentialOilLibrary={[]}
       baseOilLibrary={[]}
     />,
   )
-  return onRecipeChange
+  return updateRecipe
 }
 
 describe('RecipeWorkspace', () => {
@@ -27,13 +28,14 @@ describe('RecipeWorkspace', () => {
         { id: 'base', name: 'Base', essentialOils: [] },
       ],
     }
-    const onRecipeChange = renderWorkspace(recipe)
+    const updateRecipe = renderWorkspace(recipe)
 
     const buttons = screen.getAllByRole('button', { name: 'Remove category' })
     expect(buttons).toHaveLength(2)
 
     await userEvent.click(buttons[0])
-    expect(onRecipeChange).toHaveBeenCalledWith({
+    expect(updateRecipe).toHaveBeenCalledOnce()
+    expect(updateRecipe.mock.calls[0][0](recipe)).toEqual({
       ...recipe,
       categories: [recipe.categories[1]],
     })

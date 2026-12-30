@@ -99,7 +99,7 @@ Effort: S ≤ 0.5 day, M = 0.5–2 days, L = 2–4 days, for one developer. Ever
 
 ### Phase 0 — Working build and test tools (3–5 days)
 
-**Status 2026-12-29: implemented locally, not yet committed or deployed.** Checked in headless Chrome against a server with real 404s and the Netlify CSP: offline reload, install check, update prompt and dev hot reload all work. Still open: the first CI run on GitHub, and the live-site checks in §7 (steps 2–4).
+**Status 2026-12-30: released.** CI passes on `main`, and the live site installs and reloads offline.
 
 | # | Item | Action | Files | Done when | Effort | Dep |
 |---|------|--------|-------|-----------|--------|-----|
@@ -116,10 +116,12 @@ Release after Phase 0: it restores offline use.
 
 ### Phase 1 — Data loss and safety (9–13 days)
 
+**Status:** 1.1 and 1.2 done. The rest is open.
+
 | # | Item | Action | Files | Done when | Effort | Dep |
 |---|------|--------|-------|-----------|--------|-----|
 | 1.1 | Reopen the last recipe (F32) | Pass the raw live-query result (`undefined` while loading) to `useRecipeNavigation` and hold the workspace until it resolves. Add `isPristine(recipe)` and skip saving untouched blanks on switch | `App.tsx`, `useRecipeNavigation.ts`, `recipeRepository.ts` | Component test: save, remount → same recipe is open. Opening and switching adds no "New Recipe" rows | M | 0.4 |
-| 1.2 | Remove stale writes (F31) | `onRecipeChange` takes an updater, `(r) => Recipe`. Move edits into pure functions that do nothing if the target id is gone. Commit names immediately on blur; keep suggestion clicks working with `onMouseDown` + `preventDefault`. Include `recipe.id` in base-row keys. Switch, create and delete read the current recipe from a ref, so a name committed by the same click is included | `RecipeWorkspace.tsx`, `App.tsx`, new `src/logic/recipeOps.ts` | Tests: name + "+ Oil" keeps both rows; "New recipe" with a name focused stays on the new recipe and saves the name to the old one | L | 0.4 |
+| 1.2 | Remove stale writes (F31) | `onRecipeChange` takes an updater, `(r) => Recipe`. Move edits into pure functions that do nothing if the target id is gone. Commit names immediately on blur; keep suggestion clicks working with `onMouseDown` + `preventDefault`. Include `recipe.id` in base-row keys. React applies the blur update before it handles the click, so switch and create already see the new name | `RecipeWorkspace.tsx`, `App.tsx`, new `src/logic/recipeOps.ts` | Tests: name + "+ Oil" keeps both rows; "New recipe" with a name focused stays on the new recipe and saves the name to the old one | L | 0.4 |
 | 1.3 | Number fields (F8, F9, F37) | Shared `NumberField` that holds a text draft and clamps on blur or Enter, never per keystroke (otherwise clearing "50" to type "25" would snap to the minimum). Drops 0–10 000 whole; volume 0.1–10 000; parts 0–100; limit empty or >0–100, with 0 → empty | new `src/components/NumberField.tsx`, `RecipeWorkspace.tsx`, `validation.ts` (limits) | Tests: clear and type "25" gives 25; 999999 drops → 10 000; volume 0 → 0.1; `abc` keeps the old value; typing "15" slowly never saves 1 | M | 1.2 |
 | 1.4 | Reliable auto-save (F4) | Plain `createAutosaver({ save, delay, onError })` with `schedule`, `flush`, `cancel` and one save at a time; the hook wraps it. On `visibilitychange: hidden` and `pagehide`: commit the focused field, then flush. `beforeunload` warns while a save is pending. Delete and restore call `cancel` and wait for any running save first. Show failures in the message bar | new `src/lib/autosaver.ts`, `useAutoSave.ts`, `App.tsx` | Fake-timer tests: flush saves once; cancel prevents a save; failure calls `onError`; a deleted recipe is not re-created by a late save. Manual: type a name, switch tab, close → name kept. Writes during page close are best effort in browsers, hence the `beforeunload` guard | M | 1.2, 1.3 |
 | 1.5 | Library limits (F5, F39) | Apply D1: saving a recipe adds missing oils and fills empty limits only. Match names case-insensitively. Add inline limit editing for library oils so existing limits can be corrected | `recipeRepository.ts:57-68`, `LibraryColumn.tsx` | Tests: library 5 / line 8 → 5; library 5 / line 3 → 5; library empty / line 3 → 3; line empty → unchanged; "lavender" does not duplicate "Lavender"; a library edit persists | M | 0.4, 1.3 |
