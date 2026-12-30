@@ -510,16 +510,6 @@ function SortableCategory({
             Remove
           </button>
         )}
-        {category.essentialOils.length === 0 && canRemove && (
-          <button
-            type="button"
-            onClick={() => onRemove(category.id)}
-            className="ml-auto text-xs text-zinc-400 hover:text-red-600 dark:hover:text-red-400"
-            aria-label="Remove category"
-          >
-            Remove
-          </button>
-        )}
       </div>
 
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
@@ -589,6 +579,7 @@ function SortableEoRow({
 
   // Sync local name and ref when prop changes (e.g., switching recipes)
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- removed with the name-draft rewrite (plan item 1.2)
     setLocalName(eo.name)
     nameRef.current = eo.name
   }, [eo.name])
@@ -797,6 +788,7 @@ function BaseOilRow({
 
   // Sync local name and ref when prop changes (e.g., switching recipes)
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- removed with the name-draft rewrite (plan item 1.2)
     setLocalName(name)
     nameRef.current = name
   }, [name])

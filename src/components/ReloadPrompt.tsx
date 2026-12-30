@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useEffect } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 
 // Inline styles for smooth animations
@@ -10,7 +10,7 @@ const styles = {
 
 export function ReloadPrompt() {
   const {
-    needRefresh: [needRefresh],
+    needRefresh: [needRefresh, setNeedRefresh],
     offlineReady: [offlineReady, setOfflineReady],
     updateServiceWorker,
   } = useRegisterSW({
@@ -22,42 +22,24 @@ export function ReloadPrompt() {
     },
   })
 
-  const [showOfflineToast, setShowOfflineToast] = useState(false)
-  const [dismissed, setDismissed] = useState(false)
-
   // Auto-hide the offline ready toast after 4 seconds
   useEffect(() => {
-    if (offlineReady && !needRefresh) {
-      setShowOfflineToast(true)
-      setDismissed(false)
-      
-      const timer = setTimeout(() => {
-        setShowOfflineToast(false)
-      }, 4000)
-      
-      return () => clearTimeout(timer)
-    }
-  }, [offlineReady, needRefresh])
-
-  // Hide offline toast when update becomes available
-  useEffect(() => {
-    if (needRefresh) {
-      setShowOfflineToast(false)
-    }
-  }, [needRefresh])
+    if (!offlineReady || needRefresh) return
+    const timer = setTimeout(() => setOfflineReady(false), 4000)
+    return () => clearTimeout(timer)
+  }, [offlineReady, needRefresh, setOfflineReady])
 
   const handleUpdate = async () => {
     await updateServiceWorker(true)
   }
 
   const handleDismiss = () => {
-    setDismissed(true)
-    setShowOfflineToast(false)
+    setNeedRefresh(false)
     setOfflineReady(false)
   }
 
-  // Don't render anything if dismissed or no notifications
-  if (dismissed || (!showOfflineToast && !needRefresh)) {
+  // Don't render anything if there is nothing to announce
+  if (!offlineReady && !needRefresh) {
     return null
   }
 
@@ -135,7 +117,7 @@ export function ReloadPrompt() {
         )}
 
         {/* Offline Ready State */}
-        {showOfflineToast && !needRefresh && (
+        {offlineReady && !needRefresh && (
           <div className="flex items-center gap-3">
             <div className="flex-shrink-0">
               <div className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-900/50 flex items-center justify-center">

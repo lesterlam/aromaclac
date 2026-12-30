@@ -57,7 +57,7 @@ export function extractOilsFromRecipes(recipes: import('../db/schema').Recipe[])
  * Convert raw oil data to Oil type, handling legacy format.
  * Returns null for invalid entries (empty names, etc.)
  */
-interface RawOil {
+export interface RawOil {
   name?: string
   maxPercent?: number
   lastUsedMaxPercent?: number | null

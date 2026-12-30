@@ -80,6 +80,16 @@ export default defineConfig({
   ],
   test: {
     globals: true,
-    environment: 'node',
+    setupFiles: ['fake-indexeddb/auto'],
+    projects: [
+      {
+        extends: true,
+        test: { name: 'node', environment: 'node', include: ['src/**/*.test.ts'] },
+      },
+      {
+        extends: true,
+        test: { name: 'jsdom', environment: 'jsdom', include: ['src/**/*.test.tsx'] },
+      },
+    ],
   },
 })
