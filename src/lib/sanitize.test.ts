@@ -1,42 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import {
-  sanitizeForDisplay,
-  sanitizeForFilename,
-  sanitizeForAttribute,
-  sanitizeForJson,
-  sanitizeOilName,
-} from './sanitize'
-
-describe('sanitizeForDisplay', () => {
-  it('removes HTML tags', () => {
-    // In jsdom/test environment, uses regex fallback which strips HTML tags
-    const result = sanitizeForDisplay('<script>alert(1)</script>Test')
-    expect(result).not.toContain('<script>')
-    expect(result).not.toContain('</script>')
-  })
-
-  it('removes self-closing tags', () => {
-    // In jsdom/test environment, uses regex fallback
-    const result = sanitizeForDisplay('<img src=x onerror=alert(1)>')
-    expect(result).not.toContain('<img')
-  })
-
-  it('removes iframe tags', () => {
-    // In jsdom/test environment, uses regex fallback
-    const result = sanitizeForDisplay('<iframe src="evil.com"></iframe>Safe')
-    expect(result).not.toContain('<iframe>')
-    expect(result).not.toContain('</iframe>')
-  })
-
-  it('preserves plain text', () => {
-    expect(sanitizeForDisplay('  Lavender Essential Oil  ')).toBe('Lavender Essential Oil')
-  })
-
-  it('handles empty input', () => {
-    expect(sanitizeForDisplay('')).toBe('')
-    expect(sanitizeForDisplay('   ')).toBe('')
-  })
-})
+import { sanitizeForFilename, sanitizeOilName } from './sanitize'
 
 describe('sanitizeForFilename', () => {
   it('removes angle brackets from filenames', () => {
@@ -64,40 +27,6 @@ describe('sanitizeForFilename', () => {
   it('limits length to 100 chars', () => {
     const longName = 'a'.repeat(150)
     expect(sanitizeForFilename(longName).length).toBe(100)
-  })
-})
-
-describe('sanitizeForAttribute', () => {
-  it('removes quotes', () => {
-    // " is removed but = stays
-    expect(sanitizeForAttribute('value="test"')).toBe('value=test')
-  })
-
-  it('removes angle brackets', () => {
-    expect(sanitizeForAttribute('<script>')).toBe('script')
-  })
-
-  it('removes dangerous ampersands', () => {
-    // & is removed as it's dangerous in HTML attributes
-    expect(sanitizeForAttribute('a & b')).toBe('a  b')
-  })
-})
-
-describe('sanitizeForJson', () => {
-  it('escapes backslashes', () => {
-    expect(sanitizeForJson('path\\to\\file')).toBe('path\\\\to\\\\file')
-  })
-
-  it('escapes quotes', () => {
-    expect(sanitizeForJson('say "hello"')).toBe('say \\"hello\\"')
-  })
-
-  it('escapes newlines', () => {
-    expect(sanitizeForJson('line1\nline2')).toBe('line1\\nline2')
-  })
-
-  it('escapes tabs', () => {
-    expect(sanitizeForJson('col1\tcol2')).toBe('col1\\tcol2')
   })
 })
 

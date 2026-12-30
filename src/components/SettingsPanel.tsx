@@ -71,7 +71,7 @@ export function SettingsPanel({
         onImportDone()
         onClose()
         return
-      } catch (err) {
+      } catch {
         onError(previewResult.error ?? 'Invalid backup file.')
         return
       }
@@ -272,7 +272,7 @@ function OfflineIndicator() {
       </div>
       {!isOnline && (
         <p className="mt-1 text-xs text-zinc-400">
-          Your recipes are stored locally and will sync when back online.
+          Stored on this device only. Export a backup to move it.
         </p>
       )}
     </div>

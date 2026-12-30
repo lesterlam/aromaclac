@@ -4,8 +4,9 @@ import {
   normalizeOil,
   extractOilsFromRecipes,
   mergeAllOils,
+  type RawOil,
 } from './oilMerger'
-import type { Recipe } from '../db/schema'
+import type { Oil, Recipe } from '../db/schema'
 
 describe('oilMerger', () => {
   describe('normalizeOil', () => {
@@ -45,12 +46,12 @@ describe('oilMerger', () => {
     })
 
     it('should return null for null raw input', () => {
-      const result = normalizeOil(null as any)
+      const result = normalizeOil(null as unknown as RawOil)
       expect(result).toBeNull()
     })
 
     it('should return null for undefined raw input', () => {
-      const result = normalizeOil(undefined as any)
+      const result = normalizeOil(undefined as unknown as RawOil)
       expect(result).toBeNull()
     })
 
@@ -66,7 +67,7 @@ describe('oilMerger', () => {
     })
 
     it('should return null for invalid percent values', () => {
-      const result = normalizeOil({ name: 'Tea Tree', lastUsedMaxPercent: NaN as any })
+      const result = normalizeOil({ name: 'Tea Tree', lastUsedMaxPercent: NaN })
       expect(result).toEqual({ name: 'Tea Tree', lastUsedMaxPercent: null })
     })
 
@@ -105,7 +106,7 @@ describe('oilMerger', () => {
 
     it('should handle undefined lastUsedMaxPercent', () => {
       const a = { name: 'Lavender', lastUsedMaxPercent: 5 }
-      const b = { name: 'Lavender' } as any
+      const b = { name: 'Lavender' } as Oil
       const result = mergeOils(a, b)
       expect(result.lastUsedMaxPercent).toBe(5)
     })
@@ -257,9 +258,9 @@ describe('oilMerger', () => {
 
   describe('mergeAllOils', () => {
     it('should merge existing, file, and recipe oils', () => {
-      const existing: any[] = [{ name: 'Lavender', lastUsedMaxPercent: 5 }]
-      const fileOils: any[] = [{ name: 'Tea Tree', lastUsedMaxPercent: 2 }]
-      const recipeOils: any[] = [
+      const existing: Oil[] = [{ name: 'Lavender', lastUsedMaxPercent: 5 }]
+      const fileOils: RawOil[] = [{ name: 'Tea Tree', lastUsedMaxPercent: 2 }]
+      const recipeOils: Oil[] = [
         { name: 'Eucalyptus', lastUsedMaxPercent: 1 },
       ]
 
@@ -271,9 +272,9 @@ describe('oilMerger', () => {
     })
 
     it('should handle conflicting oils between sources', () => {
-      const existing: any[] = [{ name: 'Lavender', lastUsedMaxPercent: 5 }]
-      const fileOils: any[] = [{ name: 'lavender', lastUsedMaxPercent: 3 }]
-      const recipeOils: any[] = []
+      const existing: Oil[] = [{ name: 'Lavender', lastUsedMaxPercent: 5 }]
+      const fileOils: RawOil[] = [{ name: 'lavender', lastUsedMaxPercent: 3 }]
+      const recipeOils: Oil[] = []
 
       const result = mergeAllOils(existing, fileOils, recipeOils)
       expect(result).toHaveLength(1)
@@ -281,9 +282,9 @@ describe('oilMerger', () => {
     })
 
     it('should prefer lower dilution when merging', () => {
-      const existing: any[] = [{ name: 'Lavender', lastUsedMaxPercent: 5 }]
-      const fileOils: any[] = [{ name: 'Lavender', lastUsedMaxPercent: 2 }]
-      const recipeOils: any[] = [{ name: 'LAVENDER', lastUsedMaxPercent: 4 }]
+      const existing: Oil[] = [{ name: 'Lavender', lastUsedMaxPercent: 5 }]
+      const fileOils: RawOil[] = [{ name: 'Lavender', lastUsedMaxPercent: 2 }]
+      const recipeOils: Oil[] = [{ name: 'LAVENDER', lastUsedMaxPercent: 4 }]
 
       const result = mergeAllOils(existing, fileOils, recipeOils)
       expect(result).toHaveLength(1)

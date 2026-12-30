@@ -1,5 +1,3 @@
-import type { Oil, Recipe } from '../db/schema'
-
 interface ImportConfirmDialogProps {
   oilsCount: number
   recipesCount: number
@@ -70,23 +68,4 @@ export function ImportConfirmDialog({
       </div>
     </div>
   )
-}
-
-/**
- * Preview the import data without importing it yet.
- * Returns parsed data ready for confirmation.
- */
-export interface ImportPreview {
-  oils: Oil[]
-  recipes: Recipe[]
-}
-
-/**
- * Parse and validate import file content, returning preview data.
- */
-export async function parseImportPreview(
-  text: string,
-  validateFn: (text: string) => Promise<{ oils: Oil[]; recipes: Recipe[] }>,
-): Promise<ImportPreview> {
-  return validateFn(text)
 }
